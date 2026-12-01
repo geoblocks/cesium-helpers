@@ -11,11 +11,17 @@ uniform float mapBlend;
 // and height
 uniform vec4 mapBounds;
 
+// a point in world coordinates in the ellipsoid's texture coordinates, 0 to 1 over its longitudes
+// and its latitudes
+vec2 ellipsoidUv(vec3 positionWC) {
+  vec3 normal = normalize(positionWC * czm_ellipsoidInverseRadii * czm_ellipsoidInverseRadii);
+  return czm_ellipsoidTextureCoordinates(normal);
+}
+
 // a point in world coordinates on the map, 0 to 1 over its rectangle: single precision rounds it to
 // about half a meter, nothing at the scale of a map
 vec2 mapUv(vec3 positionWC) {
-  vec3 normal = normalize(positionWC * czm_ellipsoidInverseRadii * czm_ellipsoidInverseRadii);
-  return (czm_ellipsoidTextureCoordinates(normal) - mapBounds.xy) * mapBounds.zw;
+  return (ellipsoidUv(positionWC) - mapBounds.xy) * mapBounds.zw;
 }
 
 // the map's texel at a point in world coordinates, all its channels, 0 outside the map
