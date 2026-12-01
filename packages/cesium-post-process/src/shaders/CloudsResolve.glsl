@@ -1,6 +1,7 @@
 // The clouds at the full resolution, built over the frames from the march, which marches one pixel
 // of each block of 4 x 4 at each frame (Schneider 2015's temporal reprojection, a 16th of the
-// pixels a frame): the pixel marched this frame blends its new sample into its history, the others
+// pixels a frame): the pixel marched this frame blends its new sample into its history, also while
+// the view moves, the others
 // take their history, reprojected to where they are seen now through the distance of the clouds
 // the march saw (Sakmary 2022), read through a Catmull-Rom filter while the view moves, where a
 // bilinear read would blur it a little more at each frame, and clamped around the fresh samples
@@ -20,7 +21,8 @@ uniform mat4 reprojection;
 uniform bool hasHistory;
 // the pixel of each block marched this frame, and the share of its new sample in its clouds, from
 // clouds.js: 1 / n for its n-th since the view last changed, a running mean; 1 in the first round
-// of the blocks' pixels after a change, while the view moves and the history is clamped. Once still
+// of the blocks' pixels after a change, while the view moves and the history is clamped: the
+// sample's share is MOVING_FRESH then, rather than all of the pixel. Once still
 // for a round, each pixel's history is its own samples, read as it is: a clamp to the noisy fresh
 // samples around it would only add their noise, and the filter, at the few thousandths of a pixel
 // the reprojection is off by through the clouds' distance, sharpens their noise again at each frame
@@ -30,6 +32,8 @@ in vec2 v_textureCoordinates;
 
 // no light and all of what is behind: a pixel with no cloud in front of its scene
 const vec4 NO_CLOUD = vec4(0.0, 0.0, 0.0, 1.0);
+// the share of a pixel's new sample in its clouds while the view moves
+const float MOVING_FRESH = 0.4;
 
 // the march's sample of a block, its light and transmittance, and the distance of what it saw
 vec4 freshLight(ivec2 block, out float distance) {
@@ -114,9 +118,8 @@ void main() {
   vec4 clip = reprojection * point;
   vec2 previous = clip.xy / clip.w * 0.5 + 0.5;
   bool seen = hasHistory && clip.w > 0.0 && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThanEqual(previous, vec2(1.0)));
-  // the history read only where it is taken: not where it is off screen, nor for a pixel marched in
-  // the first round after a change, whose new sample is all of it
-  if (!seen || marched) {
+  // the history read only where it is taken: not where it is off screen
+  if (!seen) {
     out_FragColor = marched ? current : upsampled;
     return;
   }
@@ -124,5 +127,8 @@ void main() {
   // bounds of the 2 x 2 samples themselves are the same for a block of pixels, which their clamp
   // turned into squares
   vec4 range = max(max(c00, c10), max(c01, c11)) - min(min(c00, c10), min(c01, c11));
-  out_FragColor = clamp(historyAt(previous, size), upsampled - range, upsampled + range);
+  vec4 past = clamp(historyAt(previous, size), upsampled - range, upsampled + range);
+  // the pixel marched keeps part of its history while the view moves: its new sample alone is one
+  // start along the ray, whose noise the others' histories around it do not have
+  out_FragColor = marched ? mix(past, current, MOVING_FRESH) : past;
 }

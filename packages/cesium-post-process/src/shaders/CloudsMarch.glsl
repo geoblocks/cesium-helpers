@@ -40,6 +40,18 @@ const float FINE_STEPS = 64.0;
 const float COARSE = 4.0;
 const int EMPTY = 4;
 const int MAX_SAMPLES = 128;
+// a coarse sample looks for the clouds' shape this much of its edge wider and without its erosion
+// (CloudsDensity.glsl's nearCloud): a coarse step is longer than a small cloud a few kilometers
+// away, and would find it in some of a pixel's samples only, a cloud half there until the frames
+// average it
+const float HULL = 0.25;
+// where a fine sample enters a cloud, its surface is found between the sample before and it, by
+// halving this many times: a fine step is hundreds of meters a few kilometers away, and a surface
+// placed anywhere in it, by the jitter, averages over the frames into one too smooth for the
+// details to show. Not behind cloud that hides more than this of what is behind it, where it does
+// not show, nor where the sample before is nearer than a step in a cloud
+const int SURFACE_HALVINGS = 2;
+const float SURFACE_SEEN = 0.5;
 const vec2 CLOUD_STEP = vec2(20.0, 0.02);
 const float STEP_DEPTH = 0.5;
 // the clouds fade out over the last part of the march, past this share of MAX_DISTANCE from where
@@ -127,6 +139,12 @@ vec4 packCloud(vec3 light, float transmittance, float distance) {
   return vec4(uintBitsToFloat(packHalf2x16(vec2(light.r, max(light.g, 6.2e-5)))), light.b, distance, transmittance);
 }
 
+// the distance along a ray of a share of its fine steps, 0 to 1, from the start of its segment to
+// its end: the steps spaced as its square, short near the camera
+float stepDistance(float s, vec2 segment) {
+  return segment.x + (segment.y - segment.x) * s * s;
+}
+
 void main() {
   // the pixel of the block this texel stands for, marched this frame
   vec2 pixel = min(BLOCK * floor(gl_FragCoord.xy) + frameOffset, sceneSize - 1.0) + 0.5;
@@ -153,9 +171,6 @@ void main() {
       highest = max(highest, cell.b);
     }
   }
-  // a ray that meets no shield meets only the fair-weather cumulus, everywhere off it, as deep as the
-  // thinnest deck: half the fine steps are short enough there
-  float fineSteps = covered > 0.0 ? FINE_STEPS : 0.5 * FINE_STEPS;
   covered = max(covered, fairWeather);
   segment = slab(dot(direction, up), sceneDistance, cloudTopFor(highest, 1.0));
   span = segment.y - segment.x;
@@ -195,7 +210,14 @@ void main() {
   // a different start along the ray for each pixel, at random, and at each of its marches, one in
   // 16 frames, by the golden ratio (Wolfe 2020): interleaved gradient noise's diagonal pattern
   // would show, each pixel being marched so seldom
-  float jitter = fract(hash(pixel) + 0.618034 * floor(frame / (BLOCK * BLOCK)));
+  // over a whole coarse step: over a fine one, the coarse samples of all the rays would leave the
+  // same heights between them unseen, and cut the clouds there in level slices
+  float start = COARSE * fract(hash(pixel) + 0.618034 * floor(frame / (BLOCK * BLOCK)));
+  float jitter = fract(start);
+  // another one for how far the samples toward the light reach: with the same, the light a pixel
+  // averages would depend on where a cloud's surface is between two steps, and stripe the clouds
+  // level, a fine step apart
+  float lightJitter = fract(hash(pixel + 17.0) + 0.754878 * floor(frame / (BLOCK * BLOCK)));
   // the distance of what the march sees, weighted by the light it hides, for the reprojection
   float distanceSum = 0.0;
   float distanceWeight = 0.0;
@@ -207,18 +229,24 @@ void main() {
   float unused;
   // the fine step the march is at, whether it goes coarse, the empty fine samples in a row, and the
   // fine step a coarse one found a cloud at, which it does not go coarse again before
-  float k = 0.0;
+  float k = floor(start);
   bool coarse = true;
   int empty = 0;
   float found = 0.0;
+  // the last step found out of the clouds, none while in one
+  float clear = -1.0;
+  // the step the march went coarse at, which the fine samples have reached: a coarse sample that
+  // finds a cloud does not step back before it; the start of the ray at first, which a cloud found
+  // by the first sample is marched from
+  float reached = 0.0;
   for (int i = 0; i < MAX_SAMPLES; i++) {
     // with the jitter: a step in a cloud leaves k between two fine steps, and the next sample would
     // be past the end of the segment, behind the scene or out of the slab
-    if (k + jitter >= fineSteps) {
+    if (k + jitter >= FINE_STEPS) {
       break;
     }
-    float s = (k + jitter) / fineSteps;
-    float t = segment.x + span * s * s;
+    float s = (k + jitter) / FINE_STEPS;
+    float t = stepDistance(s, segment);
     vec3 pointEC = direction * t;
     float h = heightAt(pointEC);
     vec3 pointWC = czm_viewerPositionWC + directionWC * t;
@@ -226,32 +254,80 @@ void main() {
     float lobes = lobeFade(footprint);
     float lobed;
     float cumulus;
-    float density = cloudDensity(pointWC, h, footprint, lobes, rain, column, dimensional, lobed, cumulus);
+    vec3 details;
+    float carve = cloudShape(pointWC, h, footprint, lobes, rain, column, dimensional, lobed, cumulus, details);
     if (coarse) {
-      if (density > 0.0) {
-        coarse = false;
-        empty = 0;
-        found = k;
-        k = max(k - COARSE + 1.0, 0.0);
-      } else {
+      if (!nearCloud(carve, HULL)) {
+        clear = k;
         k += COARSE;
+        continue;
       }
-      continue;
+      coarse = false;
+      empty = 0;
+      found = k;
+      // at the step the fine samples reached, this sample is the next of them
+      if (k > reached) {
+        k = max(k - COARSE + 1.0, reached);
+        continue;
+      }
+    }
+    float density = cloudDensity(carve, details, pointWC, footprint);
+    // the surface of a cloud, between the last step out of it and this one in it: the sample moves
+    // to the nearest one found in it
+    if (density > 0.0 && clear >= 0.0 && transmittance > SURFACE_SEEN && t - stepDistance((clear + jitter) / FINE_STEPS, segment) > CLOUD_STEP.x + CLOUD_STEP.y * t) {
+      float before = clear;
+      for (int r = 0; r < SURFACE_HALVINGS; r++) {
+        float middle = 0.5 * (before + k);
+        float sm = (middle + jitter) / FINE_STEPS;
+        float tm = stepDistance(sm, segment);
+        vec3 middleEC = direction * tm;
+        vec3 middleWC = czm_viewerPositionWC + directionWC * tm;
+        float hm = heightAt(middleEC);
+        float middleFootprint = tm * pixelAngle;
+        float middleLobes = lobeFade(middleFootprint);
+        float rainM;
+        float columnM;
+        float dimensionalM;
+        float lobedM;
+        float cumulusM;
+        float densityM = cloudDensity(middleWC, hm, middleFootprint, middleLobes, rainM, columnM, dimensionalM, lobedM, cumulusM);
+        if (densityM > 0.0) {
+          k = middle;
+          s = sm;
+          t = tm;
+          pointEC = middleEC;
+          pointWC = middleWC;
+          h = hm;
+          footprint = middleFootprint;
+          lobes = middleLobes;
+          density = densityM;
+          rain = rainM;
+          column = columnM;
+          dimensional = dimensionalM;
+          lobed = lobedM;
+          cumulus = cumulusM;
+        } else {
+          before = middle;
+        }
+      }
     }
     // the light's extinction, and the eye's
     float sigmaLight = EXTINCTION * density * (1.0 - smoothstep(FAR_FADE, 1.0, (t - segment.x) / MAX_DISTANCE));
     float sigma = EYE_DEPTH * sigmaLight;
     if (sigma <= 0.0) {
+      clear = k;
       k += 1.0;
+      reached = k;
       empty++;
       coarse = empty >= EMPTY && k > found;
       continue;
     }
     empty = 0;
-    float fineDt = span * (2.0 * s + 1.0 / fineSteps) / fineSteps;
+    clear = -1.0;
+    float fineDt = span * (2.0 * s + 1.0 / FINE_STEPS) / FINE_STEPS;
     float dt = min(fineDt, max(CLOUD_STEP.x + CLOUD_STEP.y * t, STEP_DEPTH / sigma));
     // the next sample dt farther, the samples spaced as s squared
-    k += (sqrt(s * s + dt / span) - s) * fineSteps;
+    k += (sqrt(s * s + dt / span) - s) * FINE_STEPS;
     // the light through the cloud toward it; by day, behind cloud that hides a fifth of what is
     // behind it, from the shadow map alone, whose light reaches the eye dimmed by it (the cheap
     // light samples of Schneider 2015, there past a transmittance of 0.7: alike to the eye, and
@@ -266,7 +342,7 @@ void main() {
       // jittered as the step, for the samples of neighboring pixels not to band (Hillaire 2016,
       // sec. 5.5.2); without the finest details, which a ray a few hundred meters long toward the
       // light does not see, but for the first among the lobes, which sees the lobes on the lobes
-      float distanceToward = distances[j] * (0.75 + 0.5 * jitter);
+      float distanceToward = distances[j] * (0.75 + 0.5 * lightJitter);
       bool first = j == 0;
       float extinction = first ? mix(EXTINCTION, LOBE_EXTINCTION, lobed) : EXTINCTION;
       float sampleFootprint = first ? mix(FINE_FOOTPRINT.x, max(footprint, FINE_FOOTPRINT.y), lobed) : FINE_FOOTPRINT.x;
