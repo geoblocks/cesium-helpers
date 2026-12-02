@@ -1,6 +1,7 @@
 import {createViewer} from './setup.js';
 import CesiumAudio from '../packages/cesium-audio/src/cesium-audio.js';
 import {Clouds, Lightning, Precipitation} from '../packages/cesium-post-process/src/cesium-post-process.js';
+import {gpuName, gpuTime, nextFrame} from './gpu-time.js';
 import {hourlyRadarMap, latestHour} from './meteoswiss.js';
 import '@awesome.me/webawesome/dist/styles/webawesome.css';
 import '@awesome.me/webawesome/dist/components/card/card.js';
@@ -22,16 +23,26 @@ const FRAME_DURATION = 700;
 const PRELOAD = 3;
 // the hours in a row that fail to load before playing stops
 const MAX_FAILURES = 3;
+// the views, a longitude, a latitude, a height, a heading and a pitch, in degrees and meters
+const VIEWS = {
+  // the whole country, straight down, where the radar's rain and clouds show at once
+  overview: [8.9, 46.95, 520000, 0, -90],
+  // over the Prealps, down on the clouds' tops
+  above: [7.2, 46.4, 6000, 40, -10],
+  // among them, at the cloud base
+  level: [7.2, 46.4, 2900, 40, -2],
+  // from Lausanne, up at the cloud base
+  below: [6.63, 46.52, 900, 0, 4],
+};
+const viewOf = ([longitude, latitude, height, heading, pitch]) => ({
+  destination: Cesium.Cartesian3.fromDegrees(longitude, latitude, height),
+  orientation: Cesium.HeadingPitchRoll.fromDegrees(heading, pitch, 0),
+});
 
 createViewer('cesiumContainer').then(viewer => {
   const controls = document.querySelector('#controls');
-  // the whole country, straight down, where the radar's rain and clouds show at once: a flight, to
-  // replace setup.js's, which would otherwise land after a view set now
-  viewer.camera.flyTo({
-    destination: Cesium.Cartesian3.fromDegrees(8.9, 46.95, 520000),
-    orientation: {heading: 0, pitch: -Cesium.Math.PI_OVER_TWO, roll: 0},
-    duration: 0,
-  });
+  // a flight, to replace setup.js's, which would otherwise land after a view set now
+  viewer.camera.flyTo({...viewOf(VIEWS.overview), duration: 0});
 
   // in the order of the stages: the clouds, the rain in front of them, then the lightning; fair-weather
   // cumulus over the dry ground, which the radar does not see
@@ -222,7 +233,7 @@ createViewer('cesiumContainer').then(viewer => {
     setPlaying(false);
     timeSlider.value = Cesium.Math.clamp(i, 0, last);
     syncClock();
-    showHour();
+    return showHour();
   };
 
   playButton.addEventListener('click', togglePlay);
@@ -248,6 +259,66 @@ createViewer('cesiumContainer').then(viewer => {
       togglePlay();
     }
   });
+
+  // For an agent driving a browser, to check the clouds and what they cost, `window.bench`:
+  //   bench.views                 the preset views' names
+  //   await bench.hour(date)      the hour of rain that ends at a date (the radar keeps 7 days), loaded
+  //   await bench.view(name)      the camera there, the terrain loaded
+  //   await bench.measure({view}) the GPU's time for a render, in ms, of the scene alone and with the clouds, the camera
+  //                               still and the clouds settled, and the clouds' share; the rain and the lightning off
+  //                               meanwhile, which are drawn otherwise where there are clouds
+  const view = async name => {
+    if (!Object.hasOwn(VIEWS, name)) {
+      throw new Error(`No view ${name}: one of ${Object.keys(VIEWS).join(', ')}`);
+    }
+    viewer.camera.setView(viewOf(VIEWS[name]));
+    do {
+      viewer.scene.requestRender();
+      await nextFrame();
+    } while (!viewer.scene.globe.tilesLoaded);
+  };
+  const measure = async ({view: name} = {}) => {
+    if (name) {
+      await view(name);
+    }
+    setPlaying(false);
+    precipitation.active = false;
+    lightning.active = false;
+    let withClouds;
+    let alone;
+    try {
+      // the clouds settle over 128 renders
+      await gpuTime(viewer.scene, 150);
+      withClouds = await gpuTime(viewer.scene);
+      clouds.active = false;
+      alone = await gpuTime(viewer.scene);
+    } finally {
+      // in the order of the stages
+      clouds.active = true;
+      precipitation.active = true;
+      lightning.active = true;
+    }
+    const {width, height} = viewer.scene.canvas;
+    return {
+      view: name,
+      size: [width, height],
+      gpu: gpuName(viewer.scene),
+      sceneMs: alone,
+      withCloudsMs: withClouds,
+      cloudsMs: withClouds && alone ? +(withClouds.median - alone.median).toFixed(2) : undefined,
+    };
+  };
+  const hour = date => {
+    if (!first) {
+      throw new Error('The radar is not loaded yet');
+    }
+    const i = Math.round((new Date(date) - first) / HOUR);
+    if (!(i >= 0 && i <= last)) {
+      throw new Error(`No radar at ${date}: from ${hourAt(0).toISOString()} to ${hourAt(last).toISOString()}`);
+    }
+    return goTo(i);
+  };
+  window.bench = {views: Object.keys(VIEWS), hour, view, measure};
 
   latestHour().then(latest => {
     first = new Date(latest.getTime() - last * HOUR);

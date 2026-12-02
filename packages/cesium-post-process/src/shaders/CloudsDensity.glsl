@@ -1,7 +1,8 @@
 // The clouds' density at a point, which the march and the shadow map share: as tall and as solid
 // as the rain under it is heavy, shaped by billows of noise. Needs clouds.js's SHADER_CONSTANTS,
 // CloudsSlab and WeatherMap.
-// the noise: the billows of the base shape in red, the details in green and blue
+// the noise: the billows of the base shape in red, the details in green and blue; the green is
+// also the shape of the fair-weather cumulus
 precision highp sampler2D;
 uniform highp sampler3D cloudNoise;
 // the finest details, a smaller cube that repeats every DETAIL_TILE, from cloud-noise.js
@@ -46,14 +47,24 @@ const float SHIELD_COVERAGE = 0.5;
 const vec2 COVERAGE_NOISE = vec2(0.6, 0.35);
 const vec2 OPEN_RAIN = vec2(0.3, 0.7);
 // the fair-weather cumulus, which a radar does not see, over dry ground, where the shield's coverage
-// is under FAIR_BLEND: columns as deep as the thinnest deck, puffy as a tower of this type, varied
+// is under FAIR_BLEND: columns as deep as the thinnest deck, profiled as a tower of this type, without its lobes, varied
 // by the same noise as the coverage, this many times its variation, so that they gather in fields
-// with clear sky between them, carved by the same billows as the rain's clouds (finer ones, read at
-// another scale, alias far away and streak where the scale changes): the bright, separate puffs with
-// dark flat bases of a day without rain
+// with clear sky between them: the bright, separate puffs with dark flat bases of a day without rain
 const float FAIR_BLEND = 0.3;
 const float FAIR_TYPE = 1.0;
 const float FAIR_FIELDS = 1.5;
+// a puff is a cell of the noise's green channel, inverted Worley noise of 2 km cells, in the same
+// read as the rain's clouds' billows, which are 4 km wide and would make sheets of them: the noise
+// is read this much nearer the column's base than the point is, so that a puff is widest at its base
+// and a dome above, rather than a ball about a point at any height
+const float FAIR_SQUASH = 0.5;
+// their coverage at the most, as the square root of fairWeather's: it sets how many puffs there are,
+// which more than this would merge into a deck
+const float FAIR_COVERAGE = 0.55;
+// their profile's power, a tower's TOWER_ENVELOPE: a dome, where a tower's thins a puff to a disc
+const float FAIR_ENVELOPE = 0.7;
+// their base, FLAT_BASE for the rain's clouds: flat, where that ramp would taper them into a bowl
+const float FAIR_BASE = 0.03;
 const float MAP_TILE_CELLS = 64.0;
 const float NOISE_CELL = 1000.0;
 
@@ -103,13 +114,19 @@ const float LARGE_SCALE = 0.27;
 // the noise is read this many mipmaps blurrier than a pixel's footprint: its features then span a
 // few pixels, rather than one, which each pixel's few samples would leave grainy
 const float LOD_BIAS = 1.5;
-// how much the details erode the thin edges of the clouds
-const float EROSION = 0.6;
+// the details erode the edge of the shape, this much of the carve wide, a few hundred meters, and
+// centered this share of it outside the carve's surface, by up to this much of it: across the whole
+// edge, the lower bound of a remap (Schneider 2022), so that its surface moves by the details'
+// billows, hundreds of meters, rather than fraying within a shell too thin to see
+const float EROSION = 0.95;
+const float EDGE = 0.3;
+const float EDGE_OUT = 0.5;
 // the details are wisps at the base of a cloud, billows above this share of its height: inverted
 // Worley noise at the base for "some nice whispy shapes" (Schneider 2015)
 const float WISPY_BASE = 0.3;
 // the finest details repeat every this many meters, with this many voxels, 62.5 m each (Schneider
-// 2015's detail noise, a 32 voxel cube); they erode the edges by this much more, faded in as a
+// 2015's detail noise, a 32 voxel cube); they take up to this share of the erosion, deeper in the
+// edge, the coarser details eroding its rim, faded in as a
 // pixel's footprint shrinks from the first size to the second, in meters: larger, sampled once a
 // pixel, they would alias into speckles, and the shadow map's texels never see them
 const float DETAIL_TILE = 2000.0;
@@ -122,7 +139,7 @@ const vec2 FINE_FOOTPRINT = vec2(250.0, 60.0);
 // value to the second, above this share of their height, decks left flat. They fade out as the
 // pixel's footprint grows from the first size to the second, in meters, about 8 to 15 km away at
 // 1280 pixels across: farther, a pixel is marched too seldom to build their shading, which shows as
-// blotches of the 4 x 4 blocks
+// grain, in a patch with an edge where the lobes begin
 const float LOBES = 0.35;
 const vec2 LOBE_TYPE = vec2(0.4, 0.6);
 const vec2 LOBE_HEIGHT = vec2(0.25, 0.6);
@@ -139,16 +156,22 @@ float finestDetail(vec3 positionWC, float footprint) {
   return textureLod(cloudDetail, fract(positionWC / DETAIL_TILE), lod).r;
 }
 
-// the cloud's density at a point, 0 to the density uniform, from the clouds' map (cloud-map.js):
-// where its shield covers the ground, as tall as its type, a deck over drizzle to towers over heavy
-// rain, and as solid as the rain under it is heavy, which it gives, with the share of the height of
-// its column and its dimensional profile. The noise is read at the mipmap of the footprint of a
-// pixel, in meters, and the details fade out as it grows: sampled once a pixel, finer noise would
-// alias into speckles. The lobes of cumulus by this weight, 0 to 1, lobeFade's of the pixel's
-// footprint for the march and its first sample toward the light, 0 for the others and the shadow
-// map, whose texels are as wide as a lobe; it gives how lobed the point is, 0 to 1, and how much of
-// it is fair-weather cumulus, 0 to 1
-float cloudDensity(vec3 positionWC, float h, float footprint, float lobeWeight, out float rain, out float column, out float dimensional, out float lobed, out float cumulus) {
+// no cloud's shape: a carve no edge reaches
+const float NO_SHAPE = -1.0;
+
+// the clouds' shape at a point, before its details erode it, from the clouds' map (cloud-map.js):
+// how far the noise is above what the map's coverage and the column's profile carve away, positive
+// in the cloud, NO_SHAPE where there is none. Where the map's shield covers the ground, as tall as
+// its type, a deck over drizzle to towers over heavy rain, and as solid as the rain under it is
+// heavy, which it gives, with the share of the height of its column and its dimensional profile.
+// The noise is read at the mipmap of the footprint of a pixel, in meters. The lobes of cumulus by
+// this weight, 0 to 1, lobeFade's of the pixel's footprint for the march and its first sample toward
+// the light, 0 for the others and the shadow map, whose texels are as wide as a lobe; it gives how
+// lobed the point is, 0 to 1, how much of it is fair-weather cumulus, 0 to 1, and what the erosion
+// reads: the details' billows, the share of the column's height and the finest details, -1 unless
+// the lobes read them
+float cloudShape(vec3 positionWC, float h, float footprint, float lobeWeight, out float rain, out float column, out float dimensional, out float lobed, out float cumulus, out vec3 details) {
+  details = vec3(0.0, 0.0, -1.0);
   // the rain in red, the shield's coverage in green, the clouds' type in blue
   vec2 swing;
   float variation;
@@ -164,7 +187,7 @@ float cloudDensity(vec3 positionWC, float h, float footprint, float lobeWeight, 
   // none where the noise is low, so that the clear sky between the fields skips the billows' reads
   float fair = min(fairWeather * (1.0 - shield) * max(1.0 + FAIR_FIELDS * variation, 0.0), 1.0);
   if (cell.g <= 0.0 && fair <= 0.0) {
-    return 0.0;
+    return NO_SHAPE;
   }
   // the cumulus' share of the coverage, 0 without them: the rain's clouds are as they are then
   float rainCoverage = cell.g * mix(SHIELD_COVERAGE, 1.0, m);
@@ -177,57 +200,85 @@ float cloudDensity(vec3 positionWC, float h, float footprint, float lobeWeight, 
   float y = (h - bottom) / (top - bottom);
   column = y;
   if (y <= 0.0 || y >= 1.0) {
-    return 0.0;
+    return NO_SHAPE;
   }
   // only within the column, where there may be cloud
   cumulus = fairShare;
-  float base = clamp(y / FLAT_BASE, 0.0, 1.0);
-  float profile = base * mix(1.0 - smoothstep(DECK_TOP, 1.0, y), pow(1.0 - y, TOWER_ENVELOPE), type);
+  float base = clamp(y / mix(FLAT_BASE, FAIR_BASE, fairShare), 0.0, 1.0);
+  float profile = base * mix(1.0 - smoothstep(DECK_TOP, 1.0, y), pow(1.0 - y, mix(TOWER_ENVELOPE, FAIR_ENVELOPE, fairShare)), type);
   float lod = max(log2(footprint * NOISE_VOXELS / NOISE_TILE) + LOD_BIAS, 0.0);
-  vec3 q = positionWC / NOISE_TILE;
+  vec3 q = (positionWC - normalize(positionWC) * (h - bottom) * FAIR_SQUASH * fairShare) / NOISE_TILE;
   vec4 noise = textureLod(cloudNoise, fract(q), lod);
   // the same noise about four times larger, its axes swapped, breaks up the repetition of the tile,
   // which far views would show as a grid
   float large = textureLod(cloudNoise, fract(LARGE_SCALE * q.zxy + 0.5), max(lod + log2(LARGE_SCALE), 0.0)).r;
   noise.r = clamp(noise.r + 0.6 * (large - 0.5), 0.0, 1.0);
-  float coverage = max(rainCoverage, fair);
+  float coverage = max(rainCoverage, FAIR_COVERAGE * sqrt(fair));
   // the anvil of the rain's towers, not of the fair-weather cumulus
   coverage = pow(coverage, mix(1.0, mix(1.0, ANVIL.z, rainType), clamp((y - ANVIL.x) / (ANVIL.y - ANVIL.x), 0.0, 1.0)));
   dimensional = profile * coverage;
   // the profile times the coverage carves the noise rather than scaling it,
   // saturate(noise - (1 - dimensional_profile)) (Schneider 2022): the core stays solid, and only
-  // the noise's highest billows reach the top and the base. Ramped up over a softness rather than
-  // sharpened by a power as in Nubis Cubed (Schneider 2023): a sharper edge than this, between two
-  // of the march's fine steps, shows as contour lines along it. The edges soften as the pixels grow,
-  // which would otherwise cut them in steps of a pixel
-  float soft = 0.05 + 0.45 * clamp(footprint / 2000.0, 0.0, 1.0);
-  float billows = mix(noise.g, noise.b, 0.4);
-  float carve = noise.r - (1.0 - dimensional);
-  // the finest details at the point, read once, for the lobes or the erosion, whichever wants them
-  // first: -1 until then
-  float finest = -1.0;
-  // the lobes of a cumulus, on the upper part of its column, where the carve's surface is
-  lobed = lobeWeight * smoothstep(LOBE_TYPE.x, LOBE_TYPE.y, type) * smoothstep(LOBE_HEIGHT.x, LOBE_HEIGHT.y, y);
+  // the noise's highest billows reach the top and the base
+  float carve = mix(noise.r, noise.g, fairShare) - (1.0 - dimensional);
+  // no cloud where the profile or the coverage is none, whatever the noise: the edge reaches
+  // outside the carve's surface (EDGE_OUT), and would put a puff at each of the noise's peaks,
+  // cut level at the column's top and base
+  carve -= max(EDGE_OUT * EDGE - dimensional, 0.0);
+  // the cumulus' shape is the green channel's: their details the blue's alone
+  details.x = mix(noise.g, noise.b, mix(0.4, 1.0, fairShare));
+  details.y = y;
+  // the lobes of a tower, on the upper part of its column, where the carve's surface is; not of the
+  // fair-weather cumulus, on whose small tops they show as a patch with an edge
+  lobed = lobeWeight * (1.0 - fairShare) * smoothstep(LOBE_TYPE.x, LOBE_TYPE.y, type) * smoothstep(LOBE_HEIGHT.x, LOBE_HEIGHT.y, y);
   float band = LOBES * lobed;
   if (abs(carve) < band) {
-    finest = finestDetail(positionWC, footprint);
+    details.z = finestDetail(positionWC, footprint);
     // fading out toward the edge of the band, so that the surface it moves does not end there in a
     // step, a hole cut in the core along it
-    carve += band * (noise.b + finest - 1.0) * (1.0 - smoothstep(0.5, 1.0, abs(carve) / band));
+    carve += band * (noise.b + details.z - 1.0) * (1.0 - smoothstep(0.5, 1.0, abs(carve) / band));
   }
-  float shape = smoothstep(0.0, soft, carve);
-  // the details erode where the cloud is thin, its edges, and leave its core solid
-  float wispy = clamp(y / WISPY_BASE, 0.0, 1.0);
-  float detail = mix(1.0 - billows, billows, wispy) * (1.0 - smoothstep(0.25, 0.5, footprint / DETAIL_SIZE));
-  float erosion = EROSION * detail * (1.0 - shape);
-  // the finest details, on the edges only: the core is solid, and outside the cloud there is nothing
-  // to erode
-  float fine = 1.0 - smoothstep(FINE_FOOTPRINT.y, FINE_FOOTPRINT.x, footprint);
-  if (fine > 0.0 && shape > 0.0 && shape < 1.0) {
-    if (finest < 0.0) {
-      finest = finestDetail(positionWC, footprint);
-    }
-    erosion = min(erosion + FINE_EROSION * fine * mix(1.0 - finest, finest, wispy) * (1.0 - shape), 0.95);
+  return carve;
+}
+
+// whether a shape's edge, this much of it wider, reaches a point of this carve: the shape before
+// its erosion, which a sample that only looks for clouds tests
+bool nearCloud(float carve, float margin) {
+  return carve > -(EDGE_OUT + margin) * EDGE;
+}
+
+// the cloud's density at a point of a shape, 0 to the density uniform: its edge eroded by the
+// details cloudShape gives, which fade out as the pixel's footprint grows: sampled once a pixel,
+// finer noise would alias into speckles
+float cloudDensity(float carve, vec3 details, vec3 positionWC, float footprint) {
+  float gradient = clamp(carve / EDGE + EDGE_OUT, 0.0, 1.0);
+  if (gradient <= 0.0) {
+    return 0.0;
   }
-  return density * clamp((shape - erosion) / (1.0 - erosion), 0.0, 1.0);
+  float wispy = clamp(details.y / WISPY_BASE, 0.0, 1.0);
+  float detail = mix(1.0 - details.x, details.x, wispy) * (1.0 - smoothstep(0.25, 0.5, footprint / DETAIL_SIZE));
+  // the finest details deeper in the edge, the coarser ones at its rim; not read in the core, nor
+  // where the coarser ones erode all of the point whatever the finest are
+  float fine = FINE_EROSION * (1.0 - smoothstep(FINE_FOOTPRINT.y, FINE_FOOTPRINT.x, footprint)) * gradient;
+  if (gradient <= EROSION * detail * (1.0 - fine)) {
+    return 0.0;
+  }
+  if (fine > 0.0 && gradient < 1.0) {
+    float finest = details.z < 0.0 ? finestDetail(positionWC, footprint) : details.z;
+    detail = mix(detail, mix(1.0 - finest, finest, wispy), fine);
+  }
+  float erosion = EROSION * detail;
+  // ramped up over a softness rather than sharpened by a power as in Nubis Cubed (Schneider 2023): a
+  // sharper edge than this, between two of the march's steps in a cloud, shows as contour lines
+  // along it; the edges soften as the pixels grow, which would otherwise cut them in steps of a pixel
+  float soft = 0.05 + 0.45 * clamp(footprint / 2000.0, 0.0, 1.0);
+  // no wider than the edge, whose core is solid
+  return density * smoothstep(0.0, min(soft / EDGE, 1.0), (gradient - erosion) / (1.0 - erosion));
+}
+
+// the cloud's density at a point, its shape eroded
+float cloudDensity(vec3 positionWC, float h, float footprint, float lobeWeight, out float rain, out float column, out float dimensional, out float lobed, out float cumulus) {
+  vec3 details;
+  float carve = cloudShape(positionWC, h, footprint, lobeWeight, rain, column, dimensional, lobed, cumulus, details);
+  return cloudDensity(carve, details, positionWC, footprint);
 }
