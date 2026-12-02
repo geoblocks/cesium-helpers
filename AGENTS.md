@@ -48,12 +48,12 @@ Use the language's newer built-ins over the older idioms:
 
 ## Cesium behavior to design around
 
-- Moving a `PolylineCollection` by its `modelMatrix` rebuilds its vertices every frame: `PolylineCollection.update` sets `_createVertexArray`
-  when `modelMatrix` differs from the one the vertices were last built with (`Source/Scene/PolylineCollection.js`). Measured with 1400
-  polylines, two collections of 700 moved by one translation each frame: about 4 ms a frame (a desktop GPU, 9.9 ms against 6.0 with the matrix
-  frozen), the drawing itself 2 ms more. `BillboardCollection` and `PointPrimitiveCollection` move by their matrix for nothing measurable. For
-  many short marks that move together (rain streaks, flakes, sparks), use billboards (an upright streak is a billboard with an `alignedAxis`
-  and a thin image) or points; keep polylines for what is built once.
+- Moving a `PolylineCollection` by its `modelMatrix` costs nothing in 3D from `@cesium/engine` 26.6 (Cesium 1.148): the draw command
+  applies the matrix, and only the polylines' bounding volumes are updated (CesiumGS/cesium#14067). In 2D and Columbus view, and in 3D on an
+  older engine, it rebuilds the vertices every frame: measured with 1400 polylines, two collections of 700 moved by one translation each frame,
+  about 4 ms a frame (a desktop GPU, 9.9 ms against 6.0 with the matrix frozen). The packages' peer ranges still admit those engines, so for
+  many short marks that move together (rain streaks, flakes, sparks) in a package, use billboards (an upright streak is a billboard with an
+  `alignedAxis` and a thin image) or points, which move by their matrix for nothing measurable on any engine.
 
 ## Layout and commands
 
