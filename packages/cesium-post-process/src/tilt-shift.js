@@ -1,4 +1,4 @@
-import {Cartesian4} from '@cesium/core';
+import {Cartesian4, Math as CesiumMath} from '@cesium/core';
 import {PostProcessStage, PostProcessStageComposite} from '@cesium/engine';
 import createBlur from './blur.js';
 import Effect from './effect.js';
@@ -13,6 +13,10 @@ const focusScratch = new Cartesian4();
 // the blur's passes at half resolution, a quarter of their cost: the blurred image is soft anyway, read back
 // bilinearly; its sigma counts the passes' pixels, twice the screen's
 const BLUR_SCALE = 0.5;
+// the least blur the passes are given, in the screen's pixels: Cesium's blur does not normalize its weights, which sum
+// to 1 from a sigma of half a pixel of its passes, to far more under it (a white picture), and at 0 it divides by it
+// (a black one); a blur under it is the blur at it, faded in
+const SHARPEST = 1;
 
 /**
  * Tilt-shift: a narrow depth of field around the focus, which makes the scene
@@ -55,6 +59,7 @@ export default class TiltShift extends Effect {
             focus: () => eyeFocus(scene, this.#focus, focusScratch),
             range: () => this.#range,
             saturation: () => this.#saturation,
+            strength: () => CesiumMath.clamp(this.#blur / SHARPEST, 0, 1),
           },
         }),
       ],
@@ -62,8 +67,15 @@ export default class TiltShift extends Effect {
       inputPreviousStageTexture: false,
       uniforms: blur.uniforms,
     });
-    stage.uniforms.sigma = this.#blur * BLUR_SCALE;
+    stage.uniforms.sigma = this.#sigma();
     return stage;
+  }
+
+  /**
+   * The passes' sigma: the blur's, the sharpest at the least.
+   */
+  #sigma() {
+    return Math.max(this.#blur, SHARPEST) * BLUR_SCALE;
   }
 
   /**
@@ -93,7 +105,8 @@ export default class TiltShift extends Effect {
   }
 
   /**
-   * Blur away from the focus, the sigma of Cesium's blur stage in the screen's pixels.
+   * Blur away from the focus, the sigma of Cesium's blur stage in the screen's pixels; 0 for none, the colors' boost
+   * alone. Under a pixel, the blur of a pixel faded in.
    */
   get blur() {
     return this.#blur;
@@ -102,7 +115,7 @@ export default class TiltShift extends Effect {
   set blur(value) {
     this.#blur = value;
     if (this.stage_) {
-      this.stage_.uniforms.sigma = value * BLUR_SCALE;
+      this.stage_.uniforms.sigma = this.#sigma();
     }
     this.viewer.scene.requestRender();
   }

@@ -149,7 +149,7 @@ dufour.active = true;
 const tiltShift = new TiltShift(viewer, {
   focus,
   range: 0.3,      // width of the sharp band, in factors of two of the focal distance (an orthographic camera: shares of the view's height)
-  blur: 4,         // blur away from the focus, the sigma of Cesium's blur stage
+  blur: 4,         // blur away from the focus, the sigma of Cesium's blur stage; 0 for none
   saturation: 0.3, // color and contrast boost of miniature photographs, 0 to 1
 });
 tiltShift.active = true;

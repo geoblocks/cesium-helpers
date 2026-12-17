@@ -22,3 +22,15 @@ test('a blur set once active reaches the passes, halved', () => {
   assert.equal(blur.get(0).uniforms.sigma, 3);
   assert.equal(blur.get(1).uniforms.sigma, 3);
 });
+
+test('a blur under a pixel is a pixel\'s, faded in; none at 0: the passes never get a sigma their weights do not sum to 1 at', () => {
+  const tiltShift = new TiltShift(fakeViewer(), {blur: 0});
+  tiltShift.active = true;
+  const [blur, shader] = [tiltShift.stage_.get(0), tiltShift.stage_.get(1)];
+  for (const [value, strength] of [[0, 0], [0.25, 0.25], [1, 1], [4, 1]]) {
+    tiltShift.blur = value;
+    assert.equal(blur.get(0).uniforms.sigma, Math.max(value, 1) / 2);
+    assert.equal(blur.get(1).uniforms.sigma, Math.max(value, 1) / 2);
+    assert.equal(shader.uniforms.strength(), strength);
+  }
+});
