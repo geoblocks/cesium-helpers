@@ -13,6 +13,8 @@ uniform vec4 focus;
 uniform float range;
 // 0 to 1
 uniform float saturation;
+// how much of the blurred image away from the focus, 0 to 1
+uniform float strength;
 in vec2 v_textureCoordinates;
 
 void main() {
@@ -24,7 +26,7 @@ void main() {
     ? abs(eye.y - target.y) * czm_projection[1][1] / 2.0
     : abs(log2(fromCamera / length(target.xyz)));
   // no blur without a focus in front of the camera (the sky in the middle, a focus behind)
-  float blur = target.w > 0.0 && target.z < 0.0 ? smoothstep(range, 2.0 * range, off) : 0.0;
+  float blur = target.w > 0.0 && target.z < 0.0 ? strength * smoothstep(range, 2.0 * range, off) : 0.0;
   vec4 sceneColor = mix(texture(colorTexture, v_textureCoordinates), texture(blurTexture, v_textureCoordinates), blur);
 
   vec3 color = sceneColor.rgb;
