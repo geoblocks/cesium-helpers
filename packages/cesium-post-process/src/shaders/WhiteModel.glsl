@@ -11,9 +11,10 @@ uniform sampler2D colorTexture;
 // how much brighter a convex edge gets, how much darker a concave one
 uniform float light;
 uniform float shade;
-// the edges' bevel, in meters, a pixel at the least; how much darker the outline, 0 for none
+// the edges' bevel, in meters, a pixel at the least; how much of the ink the outline takes, 0 for none
 uniform float bevel;
 uniform float outline;
+uniform vec3 ink;
 // the colors' saturation, 0 for white, and a factor each of red, green and blue: the plaster's tint
 uniform float saturation;
 uniform vec3 warm;
@@ -130,8 +131,9 @@ void main() {
   if (occlusion > 0.0) {
     color *= 1.0 - occlusion * occludedAt(uv, p, normal, pixel);
   }
+  color *= warm;
   if (outline > 0.0) {
-    color *= 1.0 - outline * outlineAt(uv, c, pixel);
+    color = mix(color, ink, clamp(outline * outlineAt(uv, c, pixel), 0.0, 1.0));
   }
-  out_FragColor = vec4(clamp(color * warm, 0.0, 1.0), sceneColor.a);
+  out_FragColor = vec4(clamp(color, 0.0, 1.0), sceneColor.a);
 }

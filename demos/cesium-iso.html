@@ -43,6 +43,7 @@
     </div>
     <wa-select id="style" size="s" label="Style" value="toy">
       <wa-option value="toy">Toy</wa-option>
+      <wa-option value="ink">Toy, inked</wa-option>
       <wa-option value="white">White model</wa-option>
       <wa-option value="clay">Clay model</wa-option>
       <wa-option value="none">None</wa-option>
@@ -87,7 +88,10 @@
       // the effects in their order, again from the first, as Cesium adds a stage after the others
       const effects = () => {
         const style = document.querySelector('#style').value;
-        const on = style === 'toy';
+        const on = style === 'toy' || style === 'ink';
+        // inked: the toy's outline stronger, in a brown ink rather than each color's darker shade
+        toy.outline = style === 'ink' ? 0.7 : 0.4;
+        toy.ink = style === 'ink' ? Cesium.Color.fromCssColorString('#5a3a22') : Cesium.Color.BLACK;
         const shown = [[toy, on], [white, style === 'white'], [clay, style === 'clay'], [tiltShift, document.querySelector('#tilt-shift').checked], [vignette, on]];
         shown.forEach(([effect]) => effect.active = false);
         shown.forEach(([effect, active]) => effect.active = active);

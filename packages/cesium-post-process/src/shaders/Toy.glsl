@@ -1,16 +1,17 @@
 // A toy's look, as an isometric game's, after DepthEdges: the edges lit where the surface bends
 // outward and shaded where it bends inward, rounded as molded plastic close up; an outline along
-// the jumps, on their near side, a darker shade of the color; the colors a little richer and
-// warmer; the sky, if asked, a soft gradient.
+// the jumps, on their near side, a mix toward an ink (black: a darker shade of the color); the
+// colors a little richer and warmer; the sky, if asked, a soft gradient.
 // its samplers read in high precision, whatever comes before (a phone's GPU's default is low)
 precision highp sampler2D;
 uniform sampler2D colorTexture;
 // how much brighter a convex edge gets, how much darker a concave one
 uniform float light;
 uniform float shade;
-// the edges' bevel, in meters, a pixel at the least; how much darker the outline, 0 for none
+// the edges' bevel, in meters, a pixel at the least; how much of the ink the outline takes, 0 for none
 uniform float bevel;
 uniform float outline;
+uniform vec3 ink;
 // the colors' saturation, and a factor each of red, green and blue
 uniform float saturation;
 uniform vec3 warm;
@@ -37,9 +38,10 @@ void main() {
     float crease = creaseOf(neighborsAt(uv, c, steps), c, steps * pixel, pixel);
     color *= 1.0 + (crease > 0.0 ? light : shade) * crease;
   }
-  if (outline > 0.0) {
-    color *= 1.0 - outline * outlineAt(uv, c, pixel);
-  }
   color = czm_saturation(color, saturation) * warm;
+  // after the grade, the ink as given; a black one is the color darkened, before the grade or after it (both are linear)
+  if (outline > 0.0) {
+    color = mix(color, ink, clamp(outline * outlineAt(uv, c, pixel), 0.0, 1.0));
+  }
   out_FragColor = vec4(clamp(color, 0.0, 1.0), sceneColor.a);
 }
