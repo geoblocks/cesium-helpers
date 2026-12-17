@@ -113,7 +113,8 @@ const toy = new Toy(viewer, {
   light: 0.22,            // how much brighter a convex edge gets, the depth bending outward
   shade: 0.18,            // how much darker a concave one
   bevel: 0,               // the edges' bevel in meters, their light fading over it close up, as molded plastic's; 0 for a pixel
-  outline: 0.4,           // how much darker the silhouettes' outline, a pixel wide; 0 for none
+  outline: 0.4,           // how much of the ink the silhouettes' outline takes, a pixel wide; 0 for none
+  ink: Color.BLACK,       // the outline's color: black, a darker shade of each surface's color
   jump: 20,               // how far the depth jumps, in pixels' sizes, to be a silhouette, not a crease; lower close up, a chair's foot not lit
   saturation: 1.04,       // the colors' saturation, 1 to keep it
   warm: [1.03, 1, 0.95],  // a factor each of red, green and blue

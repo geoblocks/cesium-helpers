@@ -1,22 +1,22 @@
-import {Cartesian3, Cartesian4} from '@cesium/core';
+import {Cartesian3, Cartesian4, Color} from '@cesium/core';
 import {PostProcessStage} from '@cesium/engine';
 import Effect from './effect.js';
 import DepthEdges from './shaders/DepthEdges.js';
 import EyeFromDepth from './shaders/EyeFromDepth.js';
 import ToyShader from './shaders/Toy.js';
 
-/** @import {Color} from '@cesium/core' */
 /** @import {CesiumWidget, Scene} from '@cesium/engine' */
 
 const NO_SKY = new Cartesian4(0, 0, 0, 0);
 const warmScratch = new Cartesian3();
+const inkScratch = new Cartesian3();
 const skyTopScratch = new Cartesian4();
 const skyBottomScratch = new Cartesian4();
 
 /**
  * A toy's look, as an isometric game's: the edges lit where the surface bends
  * outward and shaded where it bends inward, rounded close up, the silhouettes
- * outlined in a darker shade of their color, the colors a little richer and
+ * outlined in a darker shade of their color or in an ink's, the colors a little richer and
  * warmer, the sky a soft gradient if asked.
  * The edges are found in the depth of the nearest of Cesium's frustums only: with `scene.logarithmicDepthBuffer` off,
  * Cesium splits the view at `farToNearRatio` times the near plane, and what lies past the split has no depth here, so
@@ -27,6 +27,7 @@ export default class Toy extends Effect {
   #shade;
   #bevel;
   #outline;
+  #ink;
   #jump;
   #saturation;
   #warm;
@@ -34,7 +35,7 @@ export default class Toy extends Effect {
 
   /**
    * @param {CesiumWidget} viewer
-   * @param {{name?: string, light?: number, shade?: number, bevel?: number, outline?: number, jump?: number, saturation?: number, warm?: [number, number, number], sky?: [Color, Color]}} [options]
+   * @param {{name?: string, light?: number, shade?: number, bevel?: number, outline?: number, ink?: Color, jump?: number, saturation?: number, warm?: [number, number, number], sky?: [Color, Color]}} [options]
    */
   constructor(viewer, options = {}) {
     super(viewer, options);
@@ -43,6 +44,7 @@ export default class Toy extends Effect {
     this.#shade = options.shade ?? 0.18;
     this.#bevel = options.bevel ?? 0;
     this.#outline = options.outline ?? 0.4;
+    this.#ink = options.ink ?? Color.BLACK;
     this.#jump = options.jump ?? 20;
     this.#saturation = options.saturation ?? 1.04;
     this.#warm = options.warm ?? [1.03, 1, 0.95];
@@ -79,6 +81,7 @@ export default class Toy extends Effect {
       shade: () => this.#shade,
       bevel: () => this.#bevel,
       outline: () => this.#outline,
+      ink: () => Cartesian3.fromElements(this.#ink.red, this.#ink.green, this.#ink.blue, inkScratch),
       jump: () => this.#jump,
       saturation: () => this.#saturation,
       warm: () => Cartesian3.fromArray(this.#warm, 0, warmScratch),
@@ -128,8 +131,8 @@ export default class Toy extends Effect {
   }
 
   /**
-   * How much darker the outline along the silhouettes gets, a pixel wide, a darker shade of their
-   * color; 0 for none.
+   * How much of the `ink` the outline along the silhouettes takes, a pixel wide: with a black ink,
+   * how much darker it gets, a darker shade of their color; 0 for none.
    */
   get outline() {
     return this.#outline;
@@ -137,6 +140,19 @@ export default class Toy extends Effect {
 
   set outline(value) {
     this.#outline = value;
+    this.viewer.scene.requestRender();
+  }
+
+  /**
+   * The outline's ink: the outline is a mix toward this color, by `outline`, the ink as given, after
+   * the colors' saturation and warmth. Black by default: a darker shade of each surface's color.
+   */
+  get ink() {
+    return this.#ink;
+  }
+
+  set ink(value) {
+    this.#ink = value;
     this.viewer.scene.requestRender();
   }
 

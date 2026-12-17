@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Cartesian2} from '@cesium/core';
+import {Cartesian2, Cartesian3, Color} from '@cesium/core';
 import Toy from './toy.js';
 import WhiteModel from './white-model.js';
 
@@ -98,5 +98,15 @@ test('the crease is the bend where the depth is affine on the screen, signed, fa
   // both looks take its sign: lit outward, shaded inward
   for (const stage of stages) {
     assert.match(stage.fragmentShader, /\(crease > 0\.0 \? light : shade\) \* crease/);
+  }
+});
+
+test('the outline\'s ink: black by default, the color given, for the white model too', () => {
+  for (const Look of [Toy, WhiteModel]) {
+    const look = new Look(fakeViewer());
+    const {uniforms} = look.createStage_(undefined);
+    assert.ok(Cartesian3.equals(uniforms.ink(), Cartesian3.ZERO));
+    look.ink = new Color(0.4, 0.3, 0.2);
+    assert.ok(Cartesian3.equals(uniforms.ink(), new Cartesian3(0.4, 0.3, 0.2)));
   }
 });
