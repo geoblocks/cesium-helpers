@@ -3,6 +3,25 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [0.11.0](https://github.com/geoblocks/cesium-helpers/compare/%40geoblocks%2Fcesium-post-process%400.10.1...%40geoblocks%2Fcesium-post-process%400.11.0) (2026-12-17)
+
+### Bug Fixes
+
+* **cesium-post-process:** clouds' edges without the march's grain ([ebef702](https://github.com/geoblocks/cesium-helpers/commit/ebef7026995afd9e8a384a1734953b30f94bc0a9))
+* **cesium-post-process:** tilt-shift's blur under a pixel, and none ([7e11e2b](https://github.com/geoblocks/cesium-helpers/commit/7e11e2b9c2a00144ed58d72412bdacbeac4b238c))
+
+### Features
+
+* **cesium-post-process:** a coarser clouds' map, its shapes the noise's ([0440c01](https://github.com/geoblocks/cesium-helpers/commit/0440c010fd3a700ffed38a3502c4fa7150ebb14e))
+* **cesium-post-process:** clouds lit from inside, Nubis' multiple scattering ([0d9837a](https://github.com/geoblocks/cesium-helpers/commit/0d9837aa10eec35175a9e31635a32d87efe2d470))
+* **cesium-post-process:** clouds' edges sharper, short steps in a cloud ([e0cd9f5](https://github.com/geoblocks/cesium-helpers/commit/e0cd9f5780a19311192e014457ac2b3282e51f97))
+* **cesium-post-process:** fair-weather cumulus as separate domes ([54982d4](https://github.com/geoblocks/cesium-helpers/commit/54982d4011c0e95faf800679345f54e43ac32b1c))
+* **cesium-post-process:** fair-weather cumulus backlit, not washed out ([dff5889](https://github.com/geoblocks/cesium-helpers/commit/dff5889dc68d8d3cd4cbd5888e24a7983f8e35dc))
+* **cesium-post-process:** fair-weather cumulus over the dry ground ([816b131](https://github.com/geoblocks/cesium-helpers/commit/816b1318da326a0b3f3a55c51d9c468125ae4186))
+* **cesium-post-process:** rain rings as shaded ripples ([4fa7b77](https://github.com/geoblocks/cesium-helpers/commit/4fa7b772715a3d22ae831c879fa4305f9c20f38e))
+* **cesium-post-process:** the toy's outline in an ink ([caa44b7](https://github.com/geoblocks/cesium-helpers/commit/caa44b780f7fa2ecd02a69376215fe8c2feadcf5))
+
+
 ## [0.10.1](https://github.com/geoblocks/cesium-helpers/compare/%40geoblocks%2Fcesium-post-process%400.10.0...%40geoblocks%2Fcesium-post-process%400.10.1) (2026-11-25)
 
 **Note:** Version bump only for package @geoblocks/cesium-post-process

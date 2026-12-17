@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.3.4](https://github.com/geoblocks/cesium-helpers/compare/%40geoblocks%2Fcesium-path-flyover%400.3.3...%40geoblocks%2Fcesium-path-flyover%400.3.4) (2026-12-17)
+
+### Bug Fixes
+
+* peer on any 0.x of cesium-post-process from the one each uses ([b1e29a2](https://github.com/geoblocks/cesium-helpers/commit/b1e29a2f695c85030e40b3531e394eecae081013))
+
+
 ## [0.3.3](https://github.com/geoblocks/cesium-helpers/compare/%40geoblocks%2Fcesium-path-flyover%400.3.2...%40geoblocks%2Fcesium-path-flyover%400.3.3) (2026-11-25)
 
 ### Bug Fixes
