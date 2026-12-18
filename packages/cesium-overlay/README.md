@@ -32,6 +32,13 @@ pin.remove();                                      // the card put back where it
 // a box's edge, hidden where the scene shows something in front of it
 const edge = overlay.line([corner1, corner2], {occlude: 'depth', className: 'box'});
 edge.move(() => [corner1, raised(corner2)]);      // points read on every render
+
+// a tool's own drawing in the layer: where a point shows, after a render
+scene.postRender.addEventListener(() => {
+  const at = overlay.toWindow(corner1);            // undefined behind the camera
+  dot.hidden = !at;
+  if (at) dot.style.translate = `${at.x}px ${at.y}px`;
+});
 ```
 
 ```css
@@ -48,6 +55,7 @@ edge.move(() => [corner1, raised(corner2)]);      // points read on every render
 | `element`     | The layer, `div.cesium-overlay`: what is appended to it is drawn over the pins (a tool's line, its label)
 | `pin(element, position?, options?)` | Keeps `element` on `position`, a `Cartesian3`, a function returning one, or `undefined` (hidden): returns a pin
 | `line(points, options?)` | Joins `points`, a few `Cartesian3` or a function returning them, as SVG under the pins: returns a line
+| `toWindow(point, result?)` | A point's place on the canvas, a `Cartesian2` in CSS pixels, y down (`result`, if given), or `undefined` behind the camera: as Cesium's `SceneTransforms.worldToWindowCoordinates` gives it, the view's matrices taken once for all the points, again when the view has changed. For what a tool draws itself in the layer
 
 A pin is `{element, anchor, move(position), hidden, remove()}`: `element` the one pinned, `anchor` what holds it, moved to the
 point's place; `hidden` hides it whatever its position, which it keeps (a pin shown now and then on the same point); `remove()`

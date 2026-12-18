@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Cartesian3, Matrix4, PerspectiveFrustum} from '@cesium/core';
+import {Cartesian2, Cartesian3, Matrix4, PerspectiveFrustum} from '@cesium/core';
 import {alongSegment, clipPolygon, gapsOf, insideRange, nearRange, pathOf, polylinesOf, runsAlong, samePoints, windowProjection} from './overlay-lines.js';
 
 const near = (a, b, tolerance, message) => assert.ok(Math.abs(a - b) <= tolerance, `${message ?? ''} ${a} is not ${b}`);
@@ -105,6 +105,10 @@ test('a point in front of the camera is put on the canvas, y down; one behind is
   near(toWindow(new Cartesian3(10, 0, -10)).x, 200, 1e-9);
   assert.ok(toWindow(new Cartesian3(0, 1, -10)).y < 50, 'up');
   assert.equal(toWindow(new Cartesian3(0, 0, 10)), undefined, 'behind');
+  // a result given is filled and returned
+  const result = new Cartesian2();
+  assert.equal(toWindow(new Cartesian3(0, 0, -10), result), result);
+  near(result.x, 100, 1e-9);
 });
 
 test('a segment is tested every step pixels, its coarse pass a quarter as often, among the fine samples', () => {
