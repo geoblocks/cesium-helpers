@@ -192,3 +192,19 @@ rendering every frame).
   end later (up to about 330 ms), each task waiting once for the GPU.
 - A test of yours runs on every render, every `step` pixels of a segment and at least at its two ends: an outline of tens of
   points costs two tests a segment.
+- A line of hundreds of points, one hidden in an orthographic view, or one split to the pixel is Cesium's to draw, in the scene:
+  a `Primitive` whose `depthFailAppearance` draws what the scene hides (the terrain too, with the globe's
+  `depthTestAgainstTerrain`), with no read of the depth buffer. It is styled by materials, not CSS; the scene's post-processing
+  reaches it, as it never does the overlay; and its points are fixed: a line that moves is a primitive built again, 2 to 3 ms on
+  the test page.
+
+```js
+scene.primitives.add(new Primitive({
+  geometryInstances: new GeometryInstance({
+    geometry: new PolylineGeometry({positions, width: 2, arcType: ArcType.NONE, vertexFormat: PolylineMaterialAppearance.VERTEX_FORMAT}),
+  }),
+  appearance: new PolylineMaterialAppearance({material: Material.fromType('Color', {color: Color.WHITE})}),
+  depthFailAppearance: new PolylineMaterialAppearance({material: Material.fromType('PolylineDash', {color: Color.WHITE.withAlpha(0.6)})}),
+  asynchronous: false,
+}));
+```
