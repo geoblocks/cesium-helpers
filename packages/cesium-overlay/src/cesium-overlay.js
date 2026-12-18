@@ -466,7 +466,9 @@ export function overlayOf(target) {
     for (const pin of pins) {
       live ||= pin.live && !pin.hidden;
       const point = pin.hidden ? undefined : pin.at();
-      let shown = point && (pin.occlude === false || occluder.isPointVisible(point)) ? SceneTransforms.worldToWindowCoordinates(scene, point) : undefined;
+      // the horizon hides nothing of a map (a 2D or Columbus view)
+      const beyond = point && pin.occlude !== false && scene.mode === SceneMode.SCENE3D && !occluder.isPointVisible(point);
+      let shown = point && !beyond ? SceneTransforms.worldToWindowCoordinates(scene, point) : undefined;
       if (shown && point && pin.occlude === 'depth' && scene.pickPositionSupported) {
         const front = scene.pickPosition(shown, picked);
         if (front && Cartesian3.distance(camera.positionWC, front) < Cartesian3.distance(camera.positionWC, point) - DEPTH_TOLERANCE) {

@@ -56,7 +56,7 @@ puts the element back where it was taken from, or out of the document if it was 
 | Option    | Default  | Description
 | --------- | -------- | -----------
 | `offset`  | `[0, 0]` | In pixels, right and down, from the point's place
-| `occlude` | `true`   | `true`: hidden behind the globe's horizon (Cesium's labels' test, cheap); `'depth'`: also behind what the scene shows in front of the point, by a read of the depth buffer a render (a perspective view's: an orthographic one's depth is not read back); `false`: never hidden
+| `occlude` | `true`   | `true`: hidden behind the globe's horizon (Cesium's labels' test, cheap; a 3D view's: a 2D or Columbus view has none); `'depth'`: also behind what the scene shows in front of the point, by a read of the depth buffer a render (a perspective view's: an orthographic one's depth is not read back); `false`: never hidden
 | `live`    | `false`  | The scene rendered on every frame while the pin is: for a position function that changes by itself in a scene that renders on request (`requestRenderMode`); else a render, from the camera or `scene.requestRender()`, moves it
 
 The pins are placed after every render: a scene rendering on request moves them when it renders.
