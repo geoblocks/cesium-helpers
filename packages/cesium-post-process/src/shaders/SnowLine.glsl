@@ -68,6 +68,13 @@ float groundNoise(vec3 local) {
 void main() {
   vec4 sceneColor = texture(colorTexture, v_textureCoordinates);
   vec4 eye = eyeAt(depthTexture, v_textureCoordinates);
+  float height = heightAt(eye.xyz);
+  // the sky, and the ground lower than the noise and the slopes away from the sun bring the snow: none, without the normal and the
+  // noise, most of the pass's cost
+  if (eye.w == 0.0 || height < altitude - 0.5 * (1.0 + NOISE_SHIFT + ASPECT_SHIFT) * transition) {
+    out_FragColor = sceneColor;
+    return;
+  }
   vec3 normal = smoothNormalAt(depthTexture, v_textureCoordinates, eye.xyz);
   float slope = acos(clamp(dot(normal, up), -1.0, 1.0));
 
@@ -76,7 +83,7 @@ void main() {
   // lower on the slopes away from the sun, irregular along the edge
   float shift = transition * (NOISE_SHIFT * noise + ASPECT_SHIFT * (0.5 - sun));
   float snowLine = altitude + shift;
-  float snow = smoothstep(snowLine - 0.5 * transition, snowLine + 0.5 * transition, heightAt(eye.xyz));
+  float snow = smoothstep(snowLine - 0.5 * transition, snowLine + 0.5 * transition, height);
   // opaque before the top of the band, so that the imagery does not show through the snow
   snow = smoothstep(0.0, 0.7, snow);
   // the steep slopes keep a thin, patchy cover, and the rock shows through
@@ -84,9 +91,8 @@ void main() {
   snow *= 1.0 - steep * (1.0 - steepCover * smoothstep(0.35, 0.65, noise + 0.5));
   // the coverage an opacity, or, by the patchiness, the share of the ground the snow covers, the noise leaving it in patches
   float scattered = smoothstep(PATCH.x, PATCH.y, coverage + PATCH_NOISE * noise);
-  // eye.w is 0 for the sky
-  snow *= mix(coverage, scattered, patchiness) * eye.w;
-  snow *= smoothstep(WET.x, WET.y, abs(heightAt(eye.xyz) - waterLevel));
+  snow *= mix(coverage, scattered, patchiness);
+  snow *= smoothstep(WET.x, WET.y, abs(height - waterLevel));
   snow *= openSky(eye.xyz);
   float brightness = czm_luminance(sceneColor.rgb);
   // blue in the shade, warm in the sun, with the relief of the scene kept in the brightness; or as bright as the scene, its shadows and its
