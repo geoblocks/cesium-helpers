@@ -104,9 +104,9 @@ const STYLE = `
   }
 }
 `;
-// in meters: how much nearer than a pin's point what the scene shows there may be, still taken for the pinned thing itself
+// in meters: how much nearer than a point what the scene shows there may be, still taken for the thing pinned or drawn on itself
 const DEPTH_TOLERANCE = 0.5;
-// for a line, also this many pixels' worth of meters at its distance: a line on a surface is not hidden by it
+// also this many pixels' worth of meters at the point's distance: a pin or a line on a surface is not hidden by it
 const DEPTH_PIXELS = 2;
 // in meters: a line is cut this far beyond twice the camera's near distance, where Cesium's projection still holds (its clip z
 // turns negative under 2 near far / (near + far))
@@ -466,12 +466,11 @@ export function overlayOf(target) {
     for (const pin of pins) {
       live ||= pin.live && !pin.hidden;
       const point = pin.hidden ? undefined : pin.at();
-      let shown = point && (pin.occlude === false || occluder.isPointVisible(point)) ? SceneTransforms.worldToWindowCoordinates(scene, point) : undefined;
-      if (shown && point && pin.occlude === 'depth' && scene.pickPositionSupported) {
-        const front = scene.pickPosition(shown, picked);
-        if (front && Cartesian3.distance(camera.positionWC, front) < Cartesian3.distance(camera.positionWC, point) - DEPTH_TOLERANCE) {
-          shown = undefined;
-        }
+      // the horizon hides nothing of a map (a 2D or Columbus view)
+      const beyond = point && pin.occlude !== false && scene.mode === SceneMode.SCENE3D && !occluder.isPointVisible(point);
+      let shown = point && !beyond ? SceneTransforms.worldToWindowCoordinates(scene, point) : undefined;
+      if (shown && point && pin.occlude === 'depth' && behindDepth(point, shown)) {
+        shown = undefined;
       }
       const translate = shown ? `${shown.x + pin.offset[0]}px ${shown.y + pin.offset[1]}px` : '';
       if (translate !== pin.shown) {
