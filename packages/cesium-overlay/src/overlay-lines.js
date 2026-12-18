@@ -10,7 +10,8 @@ import {Cartesian2, Cartesian3, FixedFrameTransforms, Matrix4} from '@cesium/cor
  * @param {Matrix4} projectionMatrix
  * @param {number} width The canvas's, in CSS pixels.
  * @param {number} height
- * @return {(point: Cartesian3) => Cartesian2 | undefined} In CSS pixels, y down; undefined behind the camera.
+ * @return {(point: Cartesian3, result?: Cartesian2) => Cartesian2 | undefined} In CSS pixels, y down, in `result` if given;
+ *     undefined behind the camera.
  */
 export function windowProjection(viewMatrix, projectionMatrix, width, height) {
   // copies: a camera's matrices change in place
@@ -18,8 +19,8 @@ export function windowProjection(viewMatrix, projectionMatrix, width, height) {
   const viewProjection = Matrix4.multiply(projectionMatrix, view, new Matrix4());
   const viewport = Matrix4.computeViewportTransformation({x: 0, y: 0, width, height}, 0, 1, new Matrix4());
   const eye = new Cartesian3();
-  return point => Matrix4.multiplyByPoint(view, point, eye).z < 0
-    ? FixedFrameTransforms.pointToWindowCoordinates(viewProjection, viewport, point, new Cartesian2()) : undefined;
+  return (point, result = new Cartesian2()) => Matrix4.multiplyByPoint(view, point, eye).z < 0
+    ? FixedFrameTransforms.pointToWindowCoordinates(viewProjection, viewport, point, result) : undefined;
 }
 
 /**

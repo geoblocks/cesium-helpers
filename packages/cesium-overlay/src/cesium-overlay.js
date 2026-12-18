@@ -68,6 +68,8 @@ import {alongSegment, clipPolygon, gapsOf, insideRange, pathOf, polylinesOf, run
  * @property {HTMLDivElement} element The layer over the canvas: what is appended to it is drawn over the pins.
  * @property {(element: HTMLElement, position?: Position, options?: PinOptions) => Pin} pin
  * @property {(points: Points, options?: LineOptions) => Line} line
+ * @property {(point: Cartesian3, result?: Cartesian2) => Cartesian2 | undefined} toWindow A point's place on the canvas, in CSS
+ *     pixels, y down; undefined behind the camera.
  */
 
 // in the layer, scoped to it, and in a cascade layer: a page's rule wins whatever its specificity
@@ -183,8 +185,16 @@ export function overlayOf(target) {
   const depthOf = point => Cartesian3.dot(Cartesian3.subtract(point, camera.positionWC, fromEye), camera.directionWC);
   /** @type {((point: Cartesian3) => number)[]} */
   let inside = [];
-  /** A point's place on the canvas, in this view. @type {(point: Cartesian3) => Cartesian2 | undefined} */
-  let toWindow = point => SceneTransforms.worldToWindowCoordinates(scene, point);
+  /** Cesium's own call, the camera's matrices computed for each point. @type {(point: Cartesian3, result?: Cartesian2) => Cartesian2 | undefined} */
+  const cesiumToWindow = (point, result) => SceneTransforms.worldToWindowCoordinates(scene, point, result);
+  /** A point's place on the canvas, in this view. */
+  let toWindow = cesiumToWindow;
+  // what `toWindow` was made from: the camera's matrices, the scene's mode and the drawing buffer's size (the canvas's own would
+  // lay the page out at each read)
+  const projected = {view: new Matrix4(), projection: new Matrix4(), mode: /** @type {SceneMode | undefined} */ (undefined), width: 0, height: 0};
+  const projectedStill = () => scene.mode === projected.mode && scene.drawingBufferWidth === projected.width
+    && scene.drawingBufferHeight === projected.height && Matrix4.equals(camera.viewMatrix, projected.view)
+    && Matrix4.equals(camera.frustum.projectionMatrix, projected.projection);
   // how far a point is inside the view: in front of where the projection holds, and within the frustum's sides (its planes 0 to 3;
   // 4 is its near plane, replaced here, 5 its far one, past what is drawn). Cesium's IntersectionTests cut at one plane; a
   // segment's part inside several is the overlap of their ranges (insideRange)
@@ -198,7 +208,10 @@ export function overlayOf(target) {
     // cover (its map wraps)
     toWindow = scene.mode === SceneMode.SCENE3D
       ? windowProjection(camera.viewMatrix, camera.frustum.projectionMatrix, canvas.clientWidth, canvas.clientHeight)
-      : point => SceneTransforms.worldToWindowCoordinates(scene, point);
+      : cesiumToWindow;
+    Matrix4.clone(camera.viewMatrix, projected.view);
+    Matrix4.clone(camera.frustum.projectionMatrix, projected.projection);
+    [projected.mode, projected.width, projected.height] = [scene.mode, scene.drawingBufferWidth, scene.drawingBufferHeight];
   };
   /** Whether the scene shows something in front of a point, at its place on the canvas. @param {Cartesian3} point @param {Cartesian2} at */
   const behindDepth = (point, at) => {
@@ -344,7 +357,7 @@ export function overlayOf(target) {
     setPath(line.hidden, paths.hidden);
     if (line.fill) {
       const shapes = line.closed ? polylines.filter(points => points.length > 2)
-        .map(points => clipPolygon(points, inside).map(toWindow)) : [];
+        .map(points => clipPolygon(points, inside).map(point => toWindow(point))) : [];
       setPath(line.fill, shapes.filter(corners => corners.length && corners.every(Boolean))
         .map(corners => `M${corners.map(at => `${/** @type {Cartesian2} */ (at).x.toFixed(1)} ${/** @type {Cartesian2} */ (at).y.toFixed(1)}`).join('L')}Z`).join(''));
     }
@@ -494,6 +507,19 @@ export function overlayOf(target) {
   const overlay = {
     /** The layer: append to it what is drawn over the scene without a point of its own (it is over the pins). */
     element,
+    /**
+     * A point's place on the canvas, from the view's matrices taken once for all the points, again when the view has changed:
+     * for what a tool draws itself in the layer.
+     * @param {Cartesian3} point
+     * @param {Cartesian2} [result]
+     * @return {Cartesian2 | undefined}
+     */
+    toWindow(point, result) {
+      if (!projectedStill()) {
+        updateInside();
+      }
+      return toWindow(point, result);
+    },
     /**
      * @param {HTMLElement} content
      * @param {Position} [position]
