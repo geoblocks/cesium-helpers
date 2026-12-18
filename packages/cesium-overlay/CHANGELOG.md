@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [0.6.0](https://github.com/geoblocks/cesium-helpers/compare/%40geoblocks%2Fcesium-overlay%400.5.2...%40geoblocks%2Fcesium-overlay%400.6.0) (2026-12-18)
+
+### Bug Fixes
+
+* **cesium-overlay:** show a pin beyond the horizon in a 2D or Columbus view ([52725cc](https://github.com/geoblocks/cesium-helpers/commit/52725ccf4ac3167b798c7256f6bbce74eab46dbf))
+* **cesium-overlay:** test a pin's depth as a line's ([9e46be9](https://github.com/geoblocks/cesium-helpers/commit/9e46be98d8615aef1f1bb63c499a4adf165da74e))
+
+### Features
+
+* **cesium-overlay:** give a point's place on the canvas, toWindow ([07a37e6](https://github.com/geoblocks/cesium-helpers/commit/07a37e69bfdcc01f983bd7d6b705ef49c7b4f9a6))
+
+
 ## [0.5.2](https://github.com/geoblocks/cesium-helpers/compare/%40geoblocks%2Fcesium-overlay%400.5.1...%40geoblocks%2Fcesium-overlay%400.5.2) (2026-11-06)
 
 **Note:** Version bump only for package @geoblocks/cesium-overlay
